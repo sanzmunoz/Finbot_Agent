@@ -5,8 +5,7 @@ export default function FinBotApp() {
   const [inputValue, setInputValue] = useState('');
   const [loading, setLoading] = useState(false);
   const [sessionId] = useState(() => `session-${Date.now()}`);
-  const [n8nWebhookUrl, setN8nWebhookUrl] = useState('');
-  const [showUrlInput, setShowUrlInput] = useState(true);
+  const n8nWebhookUrl = process.env.REACT_APP_WEBHOOK_URL || '';
   const messagesEndRef = useRef(null);
 
   const scrollToBottom = () => {
@@ -38,10 +37,17 @@ export default function FinBotApp() {
   const handleSendMessage = async (e) => {
     e.preventDefault();
     
-    if (!inputValue.trim() || !n8nWebhookUrl.trim()) {
+    if (!inputValue.trim()) {
       alert(detectLanguage(inputValue) === 'es' 
-        ? 'Por favor completa el mensaje y la URL del webhook'
-        : 'Please complete the message and webhook URL');
+        ? 'Por favor escribe un mensaje'
+        : 'Please write a message');
+      return;
+    }
+
+    if (!n8nWebhookUrl.trim()) {
+      alert(detectLanguage(inputValue) === 'es'
+        ? 'No se encontro REACT_APP_WEBHOOK_URL. Configura esta variable de entorno en Vercel.'
+        : 'REACT_APP_WEBHOOK_URL was not found. Configure this environment variable in Vercel.');
       return;
     }
 
@@ -106,13 +112,6 @@ export default function FinBotApp() {
     }
   };
 
-  const handleSetWebhookUrl = (url) => {
-    setN8nWebhookUrl(url);
-    if (url.trim()) {
-      setShowUrlInput(false);
-    }
-  };
-
   return (
     <div style={{
       display: 'flex',
@@ -153,104 +152,8 @@ export default function FinBotApp() {
               Asistente financiero bilingüe / Bilingual financial assistant
             </p>
           </div>
-          {!showUrlInput && (
-            <button
-              onClick={() => setShowUrlInput(true)}
-              style={{
-                background: 'rgba(255, 255, 255, 0.2)',
-                color: 'white',
-                border: '1px solid rgba(255, 255, 255, 0.3)',
-                borderRadius: '8px',
-                padding: '8px 16px',
-                fontSize: '12px',
-                cursor: 'pointer',
-                transition: 'all 0.2s',
-              }}
-              onMouseEnter={(e) => e.target.style.background = 'rgba(255, 255, 255, 0.3)'}
-              onMouseLeave={(e) => e.target.style.background = 'rgba(255, 255, 255, 0.2)'}
-            >
-              Change Webhook
-            </button>
-          )}
         </div>
       </div>
-
-      {/* Webhook URL Input Modal */}
-      {showUrlInput && (
-        <div style={{
-          position: 'fixed',
-          inset: 0,
-          background: 'rgba(0, 0, 0, 0.5)',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          zIndex: 1000,
-        }}>
-          <div style={{
-            background: 'white',
-            borderRadius: '12px',
-            padding: '32px',
-            maxWidth: '500px',
-            width: '90%',
-            boxShadow: '0 20px 60px rgba(0, 0, 0, 0.3)',
-          }}>
-            <h2 style={{
-              margin: '0 0 12px 0',
-              fontSize: '20px',
-              fontWeight: '600',
-            }}>
-              Webhook Configuration
-            </h2>
-            <p style={{
-              margin: '0 0 20px 0',
-              fontSize: '14px',
-              color: '#666',
-              lineHeight: '1.6',
-            }}>
-              Introduce tu URL del webhook de n8n. Por ejemplo:
-              <br />
-              https://n8n.example.com/webhook/finbot
-            </p>
-            <input
-              type="text"
-              placeholder="https://..."
-              value={n8nWebhookUrl}
-              onChange={(e) => setN8nWebhookUrl(e.target.value)}
-              style={{
-                width: '100%',
-                padding: '12px',
-                borderRadius: '8px',
-                border: '1px solid #ddd',
-                fontSize: '14px',
-                marginBottom: '16px',
-                boxSizing: 'border-box',
-              }}
-              onKeyPress={(e) => {
-                if (e.key === 'Enter') handleSetWebhookUrl(n8nWebhookUrl);
-              }}
-            />
-            <button
-              onClick={() => handleSetWebhookUrl(n8nWebhookUrl)}
-              style={{
-                width: '100%',
-                padding: '12px',
-                background: '#667eea',
-                color: 'white',
-                border: 'none',
-                borderRadius: '8px',
-                fontSize: '14px',
-                fontWeight: '600',
-                cursor: 'pointer',
-                transition: 'background 0.2s',
-              }}
-              onMouseEnter={(e) => e.target.style.background = '#5568d3'}
-              onMouseLeave={(e) => e.target.style.background = '#667eea'}
-            >
-              Connect
-            </button>
-          </div>
-        </div>
-      )}
 
       {/* Messages Container */}
       <div style={{
