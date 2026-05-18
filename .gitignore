@@ -21,3 +21,12 @@
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
+
+#documents
+Instructions.md
+CLAUDE.md
+doc_Fase_2.md
+par_03.md
+par_04.md
+finbot_audio.json
+finbot_n8n_workflow.json

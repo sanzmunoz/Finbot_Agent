@@ -1,11 +1,17 @@
 import React, { useState, useRef, useEffect } from 'react';
+import AudioRecorder from './components/AudioRecorder';
+import AudioPlayer from './components/AudioPlayer';
 
 export default function FinBotApp() {
   const [messages, setMessages] = useState([]);
   const [inputValue, setInputValue] = useState('');
   const [loading, setLoading] = useState(false);
   const [sessionId] = useState(() => `session-${Date.now()}`);
-  const n8nWebhookUrl = process.env.REACT_APP_WEBHOOK_URL || '';
+  const [webhookUrl, setWebhookUrl] = useState('');
+  const [audioWebhookUrl, setAudioWebhookUrl] = useState('');
+  const [showUrlInput, setShowUrlInput] = useState(true);
+  const [inputMode, setInputMode] = useState('text'); // 'text', 'audio', 'file'
+  const [audioBuffer, setAudioBuffer] = useState(null);
   const messagesEndRef = useRef(null);
 
   const scrollToBottom = () => {
@@ -17,8 +23,8 @@ export default function FinBotApp() {
   }, [messages]);
 
   const detectLanguage = (text) => {
-    const spanishWords = ['hola', 'soy', 'quiero', 'puedo', 'cuánto', 'cómo', 'qué', 'dónde', 'cuál', 'por favor', 'gracias', 'ayuda', 'necesito'];
-    const englishWords = ['hello', 'hi', 'i', 'what', 'how', 'can', 'help', 'need', 'want', 'please', 'thank'];
+    const spanishWords = ['hola', 'soy', 'quiero', 'puedo', 'cuánto', 'cómo', 'qué', 'dónde', 'cuál'];
+    const englishWords = ['hello', 'hi', 'what', 'how', 'can', 'help', 'need'];
     
     let spanishCount = 0;
     let englishCount = 0;
@@ -34,20 +40,13 @@ export default function FinBotApp() {
     return spanishCount > englishCount ? 'es' : 'en';
   };
 
-  const handleSendMessage = async (e) => {
+  const handleSendTextMessage = async (e) => {
     e.preventDefault();
     
-    if (!inputValue.trim()) {
+    if (!inputValue.trim() || !webhookUrl.trim()) {
       alert(detectLanguage(inputValue) === 'es' 
-        ? 'Por favor escribe un mensaje'
-        : 'Please write a message');
-      return;
-    }
-
-    if (!n8nWebhookUrl.trim()) {
-      alert(detectLanguage(inputValue) === 'es'
-        ? 'No se encontro REACT_APP_WEBHOOK_URL. Configura esta variable de entorno en Vercel.'
-        : 'REACT_APP_WEBHOOK_URL was not found. Configure this environment variable in Vercel.');
+        ? 'Por favor completa el mensaje y la URL del webhook'
+        : 'Please complete the message and webhook URL');
       return;
     }
 
@@ -58,6 +57,7 @@ export default function FinBotApp() {
       content: inputValue,
       language: detectedLang,
       timestamp: new Date(),
+      source: 'text'
     };
 
     setMessages(prev => [...prev, userMessage]);
@@ -65,7 +65,6 @@ export default function FinBotApp() {
     setLoading(true);
 
     try {
-      const webhookUrl = n8nWebhookUrl.trim();
       const response = await fetch(webhookUrl, {
         method: 'POST',
         headers: {
@@ -74,12 +73,11 @@ export default function FinBotApp() {
         body: JSON.stringify({
           sessionId: sessionId,
           message: inputValue,
-          userMessage: inputValue,
         }),
       });
 
       if (!response.ok) {
-        throw new Error(`HTTP ${response.status}: revisa que el workflow de n8n este activo y que la URL sea la de produccion (/webhook/finbot), no la de prueba (/webhook-test/finbot).`);
+        throw new Error(`HTTP error! status: ${response.status}`);
       }
 
       const data = await response.json();
@@ -90,25 +88,104 @@ export default function FinBotApp() {
         content: data.response,
         language: data.detectedLanguage || detectedLang,
         timestamp: new Date(),
+        source: 'text'
       };
 
       setMessages(prev => [...prev, assistantMessage]);
     } catch (error) {
       console.error('Error:', error);
-      const connectionHint = error.message === 'Failed to fetch'
-        ? 'No se pudo alcanzar el webhook. Verifica la URL, que el workflow este activo, que uses https://, y que no estes usando la URL /webhook-test/ fuera del modo test de n8n.'
-        : error.message;
       const errorMessage = {
         id: `msg-${Date.now()}-error`,
         role: 'system',
-        content: detectedLang === 'es' 
-          ? `Error al conectar con FinBot: ${connectionHint}`
-          : `Error connecting to FinBot: ${connectionHint}`,
+        content: detectLanguage(inputValue) === 'es' 
+          ? `Error al conectar con FinBot: ${error.message}`
+          : `Error connecting to FinBot: ${error.message}`,
         timestamp: new Date(),
       };
       setMessages(prev => [...prev, errorMessage]);
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleAudioRecorded = async (audioBlob) => {
+    if (!audioWebhookUrl.trim()) {
+      alert('Audio webhook URL no configurada');
+      return;
+    }
+
+    setLoading(true);
+    const formData = new FormData();
+    formData.append('sessionId', sessionId);
+    formData.append('audioFile', audioBlob, 'audio.webm');
+
+    try {
+      const response = await fetch(audioWebhookUrl, {
+        method: 'POST',
+        body: formData,
+      });
+
+      if (!response.ok) {
+        throw new Error(`HTTP error! status: ${response.status}`);
+      }
+
+      const data = await response.json();
+
+      // Mostrar transcripción como mensaje del usuario
+      const transcriptMessage = {
+        id: `msg-${Date.now()}-transcript`,
+        role: 'user',
+        content: data.transcript,
+        language: data.detectedLanguage,
+        timestamp: new Date(),
+        source: 'audio'
+      };
+
+      setMessages(prev => [...prev, transcriptMessage]);
+
+      // Mostrar respuesta del agente
+      const assistantMessage = {
+        id: `msg-${Date.now()}-assistant`,
+        role: 'assistant',
+        content: data.response,
+        language: data.detectedLanguage,
+        timestamp: new Date(),
+        source: 'audio',
+        audio: data.audio,
+        audioMimeType: data.audioMimeType
+      };
+
+      setMessages(prev => [...prev, assistantMessage]);
+      setAudioBuffer(data.audio);
+    } catch (error) {
+      console.error('Error:', error);
+      const errorMessage = {
+        id: `msg-${Date.now()}-error`,
+        role: 'system',
+        content: `Error procesando audio: ${error.message}`,
+        timestamp: new Date(),
+      };
+      setMessages(prev => [...prev, errorMessage]);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleFileUpload = async (file) => {
+    if (file.size > 25 * 1024 * 1024) {
+      alert('Archivo muy grande. Máximo 25MB');
+      return;
+    }
+
+    const audioBlob = new Blob([file], { type: file.type });
+    await handleAudioRecorded(audioBlob);
+  };
+
+  const handleSetWebhooks = (textUrl, audioUrl) => {
+    setWebhookUrl(textUrl);
+    setAudioWebhookUrl(audioUrl);
+    if (textUrl.trim() && audioUrl.trim()) {
+      setShowUrlInput(false);
     }
   };
 
@@ -149,11 +226,139 @@ export default function FinBotApp() {
               fontSize: '13px',
               opacity: 0.9,
             }}>
-              Asistente financiero bilingüe / Bilingual financial assistant
+              Asistente financiero con voz / Voice-enabled financial assistant
             </p>
           </div>
+          {!showUrlInput && (
+            <button
+              onClick={() => setShowUrlInput(true)}
+              style={{
+                background: 'rgba(255, 255, 255, 0.2)',
+                color: 'white',
+                border: '1px solid rgba(255, 255, 255, 0.3)',
+                borderRadius: '8px',
+                padding: '8px 16px',
+                fontSize: '12px',
+                cursor: 'pointer',
+                transition: 'all 0.2s',
+              }}
+            >
+              Cambiar URLs
+            </button>
+          )}
         </div>
       </div>
+
+      {/* Webhook URL Input Modal */}
+      {showUrlInput && (
+        <div style={{
+          position: 'fixed',
+          inset: 0,
+          background: 'rgba(0, 0, 0, 0.5)',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          zIndex: 1000,
+        }}>
+          <div style={{
+            background: 'white',
+            borderRadius: '12px',
+            padding: '32px',
+            maxWidth: '600px',
+            width: '90%',
+            boxShadow: '0 20px 60px rgba(0, 0, 0, 0.3)',
+          }}>
+            <h2 style={{
+              margin: '0 0 12px 0',
+              fontSize: '20px',
+              fontWeight: '600',
+            }}>
+              Configuración de Webhooks
+            </h2>
+            <p style={{
+              margin: '0 0 20px 0',
+              fontSize: '14px',
+              color: '#666',
+              lineHeight: '1.6',
+            }}>
+              Ingresa las URLs de tus webhooks n8n (texto y audio)
+            </p>
+            
+            <div style={{ marginBottom: '16px' }}>
+              <label style={{
+                display: 'block',
+                fontSize: '12px',
+                fontWeight: '600',
+                marginBottom: '8px',
+                color: '#333'
+              }}>
+                Webhook URL (Texto):
+              </label>
+              <input
+                type="text"
+                id="text-webhook"
+                placeholder="https://n8n.example.com/webhook/finbot"
+                defaultValue={webhookUrl}
+                style={{
+                  width: '100%',
+                  padding: '12px',
+                  borderRadius: '8px',
+                  border: '1px solid #ddd',
+                  fontSize: '14px',
+                  marginBottom: '16px',
+                  boxSizing: 'border-box',
+                }}
+              />
+              <label style={{
+                display: 'block',
+                fontSize: '12px',
+                fontWeight: '600',
+                marginBottom: '8px',
+                color: '#333'
+              }}>
+                Webhook URL (Audio):
+              </label>
+              <input
+                type="text"
+                id="audio-webhook"
+                placeholder="https://n8n.example.com/webhook/finbot-audio"
+                defaultValue={audioWebhookUrl}
+                style={{
+                  width: '100%',
+                  padding: '12px',
+                  borderRadius: '8px',
+                  border: '1px solid #ddd',
+                  fontSize: '14px',
+                  marginBottom: '16px',
+                  boxSizing: 'border-box',
+                }}
+              />
+            </div>
+            
+            <button
+              onClick={() => {
+                const textUrl = document.getElementById('text-webhook').value;
+                const audioUrl = document.getElementById('audio-webhook').value;
+                handleSetWebhooks(textUrl, audioUrl);
+              }}
+              style={{
+                width: '100%',
+                padding: '12px',
+                background: '#667eea',
+                color: 'white',
+                border: 'none',
+                borderRadius: '8px',
+                fontSize: '14px',
+                fontWeight: '600',
+                cursor: 'pointer',
+                transition: 'background 0.2s',
+              }}
+            >
+              Conectar
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Messages Container */}
       <div style={{
@@ -186,15 +391,14 @@ export default function FinBotApp() {
               fontWeight: '600',
               marginBottom: '8px',
             }}>
-              Welcome to FinBot
+              Bienvenido a FinBot
             </h2>
             <p style={{
               fontSize: '14px',
-              opacity: 0.8,
+              opacity: 0.8',
               maxWidth: '300px',
             }}>
-              Start typing in Spanish or English. FinBot will respond in your language.
-              Comienza escribiendo en español o inglés.
+              Escribe o graba tu pregunta. FinBot responderá en tu idioma.
             </p>
           </div>
         ) : (
@@ -225,12 +429,24 @@ export default function FinBotApp() {
                     border: message.role === 'system' ? '1px solid rgba(255, 255, 255, 0.2)' : 'none',
                   }}
                 >
+                  {message.source === 'audio' && message.role === 'user' && (
+                    <span style={{
+                      fontSize: '11px',
+                      opacity: 0.7,
+                      marginRight: '8px',
+                    }}>
+                      🎤
+                    </span>
+                  )}
                   {message.role === 'system' && (
                     <span style={{ opacity: 0.8, fontSize: '12px' }}>
-                      System: 
+                      Sistema:
                     </span>
                   )}
                   {message.content}
+                  {message.audio && message.role === 'assistant' && (
+                    <AudioPlayer audioData={message.audio} mimeType={message.audioMimeType} />
+                  )}
                 </div>
               </div>
             ))}
@@ -267,65 +483,143 @@ export default function FinBotApp() {
         padding: '20px 24px',
         backdropFilter: 'blur(10px)',
       }}>
-        <form
-          onSubmit={handleSendMessage}
-          style={{
-            maxWidth: '900px',
-            margin: '0 auto',
+        <div style={{
+          maxWidth: '900px',
+          margin: '0 auto',
+        }}>
+          {/* Mode Selector */}
+          <div style={{
             display: 'flex',
-            gap: '12px',
-          }}
-        >
-          <input
-            type="text"
-            value={inputValue}
-            onChange={(e) => setInputValue(e.target.value)}
-            placeholder="Type in Spanish or English / Escribe en español o inglés..."
-            style={{
-              flex: 1,
-              padding: '12px 16px',
-              borderRadius: '24px',
-              border: '1px solid rgba(255, 255, 255, 0.3)',
-              background: 'rgba(255, 255, 255, 0.95)',
-              fontSize: '14px',
-              outline: 'none',
-              transition: 'all 0.2s',
-            }}
-            onFocus={(e) => {
-              e.target.style.background = 'white';
-              e.target.style.borderColor = 'rgba(255, 255, 255, 0.5)';
-            }}
-            onBlur={(e) => {
-              e.target.style.background = 'rgba(255, 255, 255, 0.95)';
-              e.target.style.borderColor = 'rgba(255, 255, 255, 0.3)';
-            }}
-            disabled={loading}
-          />
-          <button
-            type="submit"
-            disabled={loading || !inputValue.trim()}
-            style={{
-              padding: '12px 24px',
-              borderRadius: '24px',
-              border: 'none',
-              background: loading ? 'rgba(255, 255, 255, 0.3)' : 'white',
-              color: '#667eea',
-              fontSize: '14px',
-              fontWeight: '600',
-              cursor: loading ? 'not-allowed' : 'pointer',
-              transition: 'all 0.2s',
-              opacity: loading ? 0.6 : 1,
-            }}
-            onMouseEnter={(e) => {
-              if (!loading) e.target.style.transform = 'scale(1.05)';
-            }}
-            onMouseLeave={(e) => {
-              e.target.style.transform = 'scale(1)';
-            }}
-          >
-            Send
-          </button>
-        </form>
+            gap: '8px',
+            marginBottom: '16px',
+          }}>
+            <button
+              onClick={() => setInputMode('text')}
+              style={{
+                padding: '8px 16px',
+                borderRadius: '20px',
+                border: inputMode === 'text' ? '2px solid white' : '1px solid rgba(255,255,255,0.3)',
+                background: inputMode === 'text' ? 'rgba(255,255,255,0.3)' : 'transparent',
+                color: 'white',
+                fontSize: '12px',
+                fontWeight: '600',
+                cursor: 'pointer',
+              }}
+            >
+              Texto
+            </button>
+            <button
+              onClick={() => setInputMode('audio')}
+              style={{
+                padding: '8px 16px',
+                borderRadius: '20px',
+                border: inputMode === 'audio' ? '2px solid white' : '1px solid rgba(255,255,255,0.3)',
+                background: inputMode === 'audio' ? 'rgba(255,255,255,0.3)' : 'transparent',
+                color: 'white',
+                fontSize: '12px',
+                fontWeight: '600',
+                cursor: 'pointer',
+              }}
+            >
+              Grabar
+            </button>
+            <button
+              onClick={() => setInputMode('file')}
+              style={{
+                padding: '8px 16px',
+                borderRadius: '20px',
+                border: inputMode === 'file' ? '2px solid white' : '1px solid rgba(255,255,255,0.3)',
+                background: inputMode === 'file' ? 'rgba(255,255,255,0.3)' : 'transparent',
+                color: 'white',
+                fontSize: '12px',
+                fontWeight: '600',
+                cursor: 'pointer',
+              }}
+            >
+              Archivo
+            </button>
+          </div>
+
+          {/* Text Input */}
+          {inputMode === 'text' && (
+            <form
+              onSubmit={handleSendTextMessage}
+              style={{
+                display: 'flex',
+                gap: '12px',
+              }}
+            >
+              <input
+                type="text"
+                value={inputValue}
+                onChange={(e) => setInputValue(e.target.value)}
+                placeholder="Escribe tu pregunta / Ask your question..."
+                style={{
+                  flex: 1,
+                  padding: '12px 16px',
+                  borderRadius: '24px',
+                  border: '1px solid rgba(255, 255, 255, 0.3)',
+                  background: 'rgba(255, 255, 255, 0.95)',
+                  fontSize: '14px',
+                  outline: 'none',
+                  transition: 'all 0.2s',
+                }}
+                disabled={loading}
+              />
+              <button
+                type="submit"
+                disabled={loading || !inputValue.trim()}
+                style={{
+                  padding: '12px 24px',
+                  borderRadius: '24px',
+                  border: 'none',
+                  background: loading ? 'rgba(255, 255, 255, 0.3)' : 'white',
+                  color: '#667eea',
+                  fontSize: '14px',
+                  fontWeight: '600',
+                  cursor: loading ? 'not-allowed' : 'pointer',
+                  transition: 'all 0.2s',
+                  opacity: loading ? 0.6 : 1,
+                }}
+              >
+                Enviar
+              </button>
+            </form>
+          )}
+
+          {/* Audio Recorder */}
+          {inputMode === 'audio' && (
+            <AudioRecorder onAudioRecorded={handleAudioRecorded} isLoading={loading} />
+          )}
+
+          {/* File Upload */}
+          {inputMode === 'file' && (
+            <div style={{
+              display: 'flex',
+              gap: '12px',
+            }}>
+              <input
+                type="file"
+                accept="audio/mp3,audio/wav,audio/ogg,audio/webm,.mp3,.wav,.ogg,.webm"
+                onChange={(e) => {
+                  if (e.target.files[0]) {
+                    handleFileUpload(e.target.files[0]);
+                  }
+                }}
+                style={{
+                  flex: 1,
+                  padding: '12px 16px',
+                  borderRadius: '24px',
+                  border: '1px solid rgba(255, 255, 255, 0.3)',
+                  background: 'rgba(255, 255, 255, 0.95)',
+                  fontSize: '14px',
+                  cursor: 'pointer',
+                }}
+                disabled={loading}
+              />
+            </div>
+          )}
+        </div>
       </div>
 
       <style>{`
@@ -352,12 +646,6 @@ export default function FinBotApp() {
         input:disabled {
           opacity: 0.6;
           cursor: not-allowed;
-        }
-
-        input::-webkit-outer-spin-button,
-        input::-webkit-inner-spin-button {
-          -webkit-appearance: none;
-          margin: 0;
         }
 
         ::-webkit-scrollbar {
