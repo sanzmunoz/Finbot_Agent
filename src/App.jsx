@@ -395,7 +395,7 @@ export default function FinBotApp() {
             </h2>
             <p style={{
               fontSize: '14px',
-              opacity: 0.8',
+              opacity: '0.8',
               maxWidth: '300px',
             }}>
               Escribe o graba tu pregunta. FinBot responderá en tu idioma.
