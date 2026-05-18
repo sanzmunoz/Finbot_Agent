@@ -1,8 +1,17 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 
 export default function AudioPlayer({ audioData, mimeType = 'audio/mpeg' }) {
   const [isPlaying, setIsPlaying] = useState(false);
   const audioRef = useRef(null);
+
+  useEffect(() => {
+    return () => {
+      if (audioRef.current) {
+        audioRef.current.pause();
+        URL.revokeObjectURL(audioRef.current.src);
+      }
+    };
+  }, []);
 
   const playAudio = () => {
     if (audioData) {
@@ -64,10 +73,10 @@ export default function AudioPlayer({ audioData, mimeType = 'audio/mpeg' }) {
         transition: 'all 0.2s',
       }}
       onMouseEnter={(e) => {
-        e.target.style.background = 'rgba(255, 255, 255, 0.3)';
+        e.currentTarget.style.background = 'rgba(255, 255, 255, 0.3)';
       }}
       onMouseLeave={(e) => {
-        e.target.style.background = 'rgba(255, 255, 255, 0.2)';
+        e.currentTarget.style.background = 'rgba(255, 255, 255, 0.2)';
       }}
       title="Reproducir audio"
     >

@@ -10,8 +10,10 @@ export default function FinBotApp() {
   const [webhookUrl, setWebhookUrl] = useState('');
   const [audioWebhookUrl, setAudioWebhookUrl] = useState('');
   const [showUrlInput, setShowUrlInput] = useState(true);
-  const [inputMode, setInputMode] = useState('text'); // 'text', 'audio', 'file'
+  const [inputMode, setInputMode] = useState('text');
   const messagesEndRef = useRef(null);
+  const textWebhookRef = useRef(null);
+  const audioWebhookRef = useRef(null);
 
   const scrollToBottom = () => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -155,7 +157,6 @@ export default function FinBotApp() {
       };
 
       setMessages(prev => [...prev, assistantMessage]);
-      setAudioBuffer(data.audio);
     } catch (error) {
       console.error('Error:', error);
       const errorMessage = {
@@ -295,7 +296,7 @@ export default function FinBotApp() {
               </label>
               <input
                 type="text"
-                id="text-webhook"
+                ref={textWebhookRef}
                 placeholder="https://n8n.example.com/webhook/finbot"
                 defaultValue={webhookUrl}
                 style={{
@@ -319,7 +320,7 @@ export default function FinBotApp() {
               </label>
               <input
                 type="text"
-                id="audio-webhook"
+                ref={audioWebhookRef}
                 placeholder="https://n8n.example.com/webhook/finbot-audio"
                 defaultValue={audioWebhookUrl}
                 style={{
@@ -336,8 +337,8 @@ export default function FinBotApp() {
             
             <button
               onClick={() => {
-                const textUrl = document.getElementById('text-webhook').value;
-                const audioUrl = document.getElementById('audio-webhook').value;
+                const textUrl = textWebhookRef.current?.value ?? '';
+                const audioUrl = audioWebhookRef.current?.value ?? '';
                 handleSetWebhooks(textUrl, audioUrl);
               }}
               style={{
@@ -394,7 +395,7 @@ export default function FinBotApp() {
             </h2>
             <p style={{
               fontSize: '14px',
-              opacity: '0.8',
+              opacity: 0.8,
               maxWidth: '300px',
             }}>
               Escribe o graba tu pregunta. FinBot responderá en tu idioma.

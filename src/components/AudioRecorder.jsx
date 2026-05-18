@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 
 export default function AudioRecorder({ onAudioRecorded, isLoading }) {
   const [isRecording, setIsRecording] = useState(false);
@@ -8,15 +8,26 @@ export default function AudioRecorder({ onAudioRecorded, isLoading }) {
   const streamRef = useRef(null);
   const timerRef = useRef(null);
 
+  useEffect(() => {
+    return () => {
+      clearInterval(timerRef.current);
+      if (streamRef.current) {
+        streamRef.current.getTracks().forEach(track => track.stop());
+      }
+    };
+  }, []);
+
   const startRecording = async () => {
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       streamRef.current = stream;
 
-      const mediaRecorder = new MediaRecorder(stream, {
-        mimeType: 'audio/webm;codecs=opus'
-      });
-      
+      const mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
+        ? 'audio/webm;codecs=opus'
+        : 'audio/webm';
+
+      const mediaRecorder = new MediaRecorder(stream, { mimeType });
+
       audioChunksRef.current = [];
       mediaRecorderRef.current = mediaRecorder;
 
@@ -40,13 +51,12 @@ export default function AudioRecorder({ onAudioRecorded, isLoading }) {
 
   const stopRecording = () => {
     if (mediaRecorderRef.current) {
-      mediaRecorderRef.current.stop();
-      
       mediaRecorderRef.current.onstop = () => {
         const audioBlob = new Blob(audioChunksRef.current, { type: 'audio/webm' });
         onAudioRecorded(audioBlob);
       };
 
+      mediaRecorderRef.current.stop();
       setIsRecording(false);
       clearInterval(timerRef.current);
 
