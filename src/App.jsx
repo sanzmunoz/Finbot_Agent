@@ -11,7 +11,6 @@ export default function FinBotApp() {
   const [audioWebhookUrl, setAudioWebhookUrl] = useState('');
   const [showUrlInput, setShowUrlInput] = useState(true);
   const [inputMode, setInputMode] = useState('text'); // 'text', 'audio', 'file'
-  const [audioBuffer, setAudioBuffer] = useState(null);
   const messagesEndRef = useRef(null);
 
   const scrollToBottom = () => {
